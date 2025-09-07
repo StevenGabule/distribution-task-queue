@@ -1,0 +1,177 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  username  String   @unique
+  password  String
+  role      UserRole @default(VIEWER)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  tasks   Task[]
+  apiKeys ApiKey[]
+
+  @@map("users")
+}
+
+model ApiKey {
+  id        String    @id @default(cuid())
+  key       String    @unique
+  name      String
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime  @default(now())
+  lastUsed  DateTime?
+  isActive  Boolean   @default(true)
+
+  @@map("api_keys")
+}
+
+model Task {
+  id         String     @id @default(cuid())
+  name       String
+  payload    Json
+  priority   Priority   @default(NORMAL)
+  status     TaskStatus @default(PENDING)
+  progress   Int        @default(0)
+  attempts   Int        @default(0)
+  maAttempts Int        @default(3)
+  delay      Int        @default(0)
+
+  // Timestamps
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  processedAt DateTime?
+  completedAt DateTime?
+  failedAt    DateTime?
+
+  // Relations
+  userId  String?
+  user    User?   @relation(fields: [userId], references: [id])
+  queueId String
+  queue   Queue   @relation(fields: [queueId], references: [id])
+
+  // Task metadata
+  tags   Json? // Array of tags
+  result Json? // Task execution result
+  error  Json? // Error information if failed
+
+  // Task dependencies
+  dependencies   Task[] @relation("TaskDependencies")
+  dependentTasks Task[] @relation("TaskDependencies")
+
+  // Worker assignment
+  workerId String?
+  worker   Worker? @relation(fields: [workerId], references: [id])
+
+  @@index([status, priority, createdAt])
+  @@index([queueId, status])
+  @@index([userId, status])
+  @@map("tasks")
+}
+
+model Queue {
+  id          String  @id @default(cuid())
+  name        String  @unique
+  description String?
+  isActive    Boolean @default(true)
+  maxJobs     Int     @default(1000)
+
+  // Queue settings
+  settings Json? // Queue-specific configurations
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  tasks Task[]
+
+  @@map("queues")
+}
+
+model Worker {
+  id     String       @id @default(cuid())
+  name   String       @unique
+  status WorkerStatus @default(IDLE)
+
+  // Worker metadata
+  hostname     String?
+  pid          Int?
+  version      String?
+  capabilities Json? // Array of supported task types
+
+  // Worker stats
+  processedTasks Int @default(0)
+  failedTasks    Int @default(0)
+
+  //Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  lastSeen  DateTime @default(now())
+
+  // relations
+  tasks Task[]
+
+  @@map("workers")
+}
+
+model TaskHistory {
+  id        String     @id @default(cuid())
+  taskId    String
+  status    TaskStatus
+  message   String?
+  data      Json?
+  createdAt DateTime   @default(now())
+
+  @@index([taskId, createdAt])
+  @@map("task_history")
+}
+
+model SystemMetric {
+  id        String   @id @default(cuid())
+  name      String
+  value     Float
+  tags      Json? // additional metadata
+  timestamp DateTime @default(now())
+
+  @@index([name, timestamp])
+  @@map("system_metrics")
+}
+
+enum UserRole {
+  ADMIN
+  OPERATOR
+  VIEWER
+}
+
+enum Priority {
+  LOW
+  NORMAL
+  HIGH
+  CRITICAL
+}
+
+enum TaskStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+  DELAYED
+}
+
+enum WorkerStatus {
+  IDLE
+  BUSY
+  PAUSED
+  OFFLINE
+}
